@@ -271,6 +271,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   statusFilter.addEventListener("change", loadHospitalOrders);
   refreshBtn.addEventListener("click", loadHospitalOrders);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (event.detail?.type === 'orders.changed') loadHospitalOrders();
+  });
 
   // Initial load
   loadHospitalOrders();

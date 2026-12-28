@@ -253,6 +253,9 @@ document.addEventListener("DOMContentLoaded", () => {
   groupFilter.addEventListener("change", loadInventory);
   nearExpiryCheckbox.addEventListener("change", loadInventory);
   refreshBtn.addEventListener("click", loadInventory);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (event.detail?.type === 'inventory.changed') loadInventory();
+  });
 
   // Initial Load
   loadInventory();

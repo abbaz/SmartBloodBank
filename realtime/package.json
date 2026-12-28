@@ -1,0 +1,9 @@
+{
+  "name": "smart-blood-bank-realtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Authenticated WebSocket event relay for Smart Blood Bank",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.3" }
+}

@@ -30,6 +30,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadThresholds();
     loadAccountApplications();
   }
+  window.addEventListener('sbb:realtime', (event) => {
+    if (event.detail?.type === 'accounts.changed' && session.role === 'ADMIN') loadAccountApplications();
+    if (event.detail?.type === 'profile.changed') loadProfile();
+  });
 });
 
 document.getElementById('provisionUserForm')?.addEventListener('submit', async (e) => {
@@ -101,7 +105,7 @@ async function loadAccountApplications() {
     container.replaceChildren();
     if (!data.applications.length) {
       const empty = document.createElement('p');
-      empty.textContent = 'There are no pending role applications in your approval scope.';
+      empty.textContent = 'There are no pending role applications.';
       container.append(empty);
       return;
     }

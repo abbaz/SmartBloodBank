@@ -287,7 +287,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Optional: Load live counts from MySQL database if on localhost
     if (session && session.role !== "USER" && window.location.protocol !== "file:") {
-      fetch("api/stats.php")
+      const loadDashboardStats = () => fetch("api/stats.php")
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!data || !data.success) return;
@@ -337,6 +337,10 @@ document.addEventListener("DOMContentLoaded", () => {
         .catch(() => {
           // If offline or stats endpoint fails, keep original static figures
         });
+      loadDashboardStats();
+      window.addEventListener('sbb:realtime', (event) => {
+        if (['dashboard.changed', 'orders.changed', 'inventory.changed', 'donors.changed'].includes(event.detail?.type)) loadDashboardStats();
+      });
     }
   }
 });

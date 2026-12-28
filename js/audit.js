@@ -230,6 +230,9 @@ document.addEventListener("DOMContentLoaded", () => {
   dateFromFilter.addEventListener("change", () => { currentPage = 1; loadAuditLogs(); });
   dateToFilter.addEventListener("change", () => { currentPage = 1; loadAuditLogs(); });
   refreshBtn.addEventListener("click", loadAuditLogs);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (event.detail?.type === 'audit.changed') loadAuditLogs();
+  });
   prevPageBtn.addEventListener("click", () => { if (currentPage > 1) { currentPage--; loadAuditLogs(); } });
   nextPageBtn.addEventListener("click", () => { if (currentPage < totalPages) { currentPage++; loadAuditLogs(); } });
 
