@@ -1,28 +1,19 @@
 <?php
-// Admin review queue for public staff, hospital, and lab role applications.
+// System-wide Admin review queue for public staff, hospital, and lab role applications.
 require_once __DIR__ . '/db.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 $admin = requireAuth(['ADMIN']);
 $conn = getDb();
 $adminId = (int)($admin['userId'] ?? $admin['user_id'] ?? 0);
-$codes = userInstitutionCodes($admin);
-
-function accountRequestIsInScope($role, $institutionId, $codes) {
-    // Hospital requester institutions are partner organizations; staff and lab
-    // roles belong to the blood bank facility managed by this Admin.
-    if ($role === 'HOSPITAL_REQUESTER') return true;
-    return in_array((string)$institutionId, $codes, true);
-}
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $stmt = $conn->prepare(
         "SELECT user_id, username, full_name, email, phone, role, blood_group, institution_id, created_at " .
         "FROM users WHERE approval_status = 'PENDING' AND role IN ('STAFF','HOSPITAL_REQUESTER','LAB_TECHNICIAN') " .
-        "AND (role = 'HOSPITAL_REQUESTER' OR institution_id IN (?, ?)) ORDER BY created_at ASC, user_id ASC"
+        "ORDER BY created_at ASC, user_id ASC"
     );
     if (!$stmt) jsonResponse(['success' => false, 'message' => 'Could not load role applications.'], 500);
-    $stmt->bind_param('ss', $codes[0], $codes[1]);
     $stmt->execute();
     $result = $stmt->get_result();
     $applications = [];
@@ -65,9 +56,9 @@ try {
     $find->execute();
     $target = $find->get_result()->fetch_assoc();
     $find->close();
-    if (!$target || !accountRequestIsInScope($target['role'], $target['institution_id'], $codes)) {
+    if (!$target) {
         $conn->rollback();
-        jsonResponse(['success' => false, 'message' => 'No pending application was found in your approval scope.'], 404);
+        jsonResponse(['success' => false, 'message' => 'No pending application was found.'], 404);
     }
 
     $newStatus = $decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';

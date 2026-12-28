@@ -46,6 +46,14 @@ An enterprise web application for healthcare transfusion logistics, cold-chain i
 
 7. **Use the live single-bank facility ID**: new hospital requests default to facility ID `1`. Set the optional WAMP environment variable `SBB_DEFAULT_FACILITY_ID` if this installation uses another numeric facility ID. Existing requests are migrated to facility `1` unless assigned manually.
 
+## Live Updates (WebSockets)
+
+The application includes an optional authenticated WebSocket relay for live order, allocation, inventory, lab, donor, appointment, account-approval, dashboard, profile, and audit updates. PHP remains responsible for authorization and database writes. After a successful audited write commits, PHP publishes a signed event containing only a topic and record ID; browsers then reload data through their existing scoped PHP APIs.
+
+The relay runs as a separate Node.js process beside WAMP. From the project folder, install its dependency once with `cd realtime` and `npm install`. In PowerShell, create a user environment secret with `$socketSecret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'); [Environment]::SetEnvironmentVariable('SBB_SOCKET_SECRET', $socketSecret, 'User')`. Restart WAMP so Apache receives it, then open a fresh terminal (which inherits the same value) and run `cd realtime; npm start`. The relay listens for WebSockets on port `8765` and for signed PHP event posts on loopback port `8766`. Port `8766` is not exposed externally. Keep the secret private.
+
+The browser obtains a 60-second signed ticket from `api/socket-ticket.php`; the relay closes expired connections and the browser reconnects with a fresh ticket. If the relay is stopped or the secret is unset, ordinary site/API workflows continue and live updates retry in the background. Local WAMP uses `ws://`. For a public HTTPS deployment, proxy `/ws` through TLS (`wss://`) and add `<meta name="sbb-websocket-url" content="wss://your-host">` to the shared page head; keep the relay bound to loopback and restrict access to that proxy.
+
 ## Account Roles
 
 The registration form offers Donor (`USER`), Blood Bank Staff, Hospital Requester, and Laboratory Technician. Donor accounts sign in immediately; the donor profile itself waits for facility Staff verification. Verified donors can request/cancel appointments and review their own donation history in **Donor Portal**. Staff review donor profiles and appointments in **Donor Queue**, record actual collections through Inventory, and those units enter quarantine for Lab clearance. Donors cannot create inventory units or access screening results. Staff, Hospital, and Lab role applications remain pending until an Admin approves them in **Profile & Settings → Review Role Applications**. Admin is never offered in registration: an Admin can promote an approved Donor from **Profile & Settings → Promote a Regular User**. Admins can still provision known staff accounts directly from **Provision an Account**.

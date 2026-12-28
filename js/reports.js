@@ -308,6 +308,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   refreshBtn?.addEventListener("click", loadReports);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (['dashboard.changed', 'orders.changed', 'inventory.changed', 'appointments.changed'].includes(event.detail?.type)) loadReports();
+  });
 
   // Initial load
   const today = formatLocalDate(new Date());

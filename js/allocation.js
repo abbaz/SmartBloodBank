@@ -394,6 +394,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   queueStatusFilter.addEventListener("change", loadRequests);
   refreshQueueBtn.addEventListener("click", loadRequests);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (['orders.changed', 'inventory.changed'].includes(event.detail?.type)) loadRequests();
+  });
 
   // Initial load
   loadRequests();

@@ -172,5 +172,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('refreshDonorWorkflow').addEventListener('click', loadQueue);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (['donorqueue.changed', 'appointments.changed', 'donors.changed'].includes(event.detail?.type)) loadQueue();
+  });
   loadQueue();
 });

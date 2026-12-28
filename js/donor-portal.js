@@ -179,5 +179,8 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { showBanner(banner, 'error', err.message); button.disabled = false; }
   }
 
+  window.addEventListener('sbb:realtime', (event) => {
+    if (['donorportal.changed', 'appointments.changed'].includes(event.detail?.type)) loadDonorPortal();
+  });
   loadDonorPortal();
 });

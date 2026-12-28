@@ -294,6 +294,12 @@ document.addEventListener("DOMContentLoaded", () => {
     loadQuarantineQueue();
     loadRecentActivity();
   });
+  window.addEventListener('sbb:realtime', (event) => {
+    if (['lab.changed', 'inventory.changed'].includes(event.detail?.type)) {
+      loadQuarantineQueue();
+      loadRecentActivity();
+    }
+  });
 
   // Initial load
   loadQuarantineQueue();

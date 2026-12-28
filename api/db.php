@@ -282,6 +282,7 @@ function jsonResponse($data, $statusCode = 200) {
             @$conn->rollback();
         } else {
             @$conn->commit();
+            flushRealtimeEvents();
         }
     }
     http_response_code($statusCode);
@@ -489,8 +490,109 @@ function logAudit($conn, $userId, $action, $entityId = null, $details = null) {
         if (!$ok) {
             jsonResponse(['success' => false, 'message' => 'The change could not be recorded in the audit trail. No changes were saved.'], 500);
         }
+        if ($ok) {
+            queueRealtimeAuditEvent($conn, $action, $entityId, (int)$userId);
+        }
         return true;
     } catch (Throwable $t) {
         jsonResponse(['success' => false, 'message' => 'The change could not be recorded in the audit trail. No changes were saved.'], 500);
     }
+}
+
+/** Queue a non-sensitive live update, published only after jsonResponse commits. */
+function queueRealtimeAuditEvent($conn, $action, $entityId, $userId) {
+    $topicByAction = [
+        'BLOOD_REQUEST_CREATED' => ['orders.changed'], 'HOSPITAL_ORDER_PLACED' => ['orders.changed'],
+        'REQUEST_FULFILLED' => ['orders.changed', 'inventory.changed'],
+        'REQUEST_PARTIALLY_FULFILLED' => ['orders.changed', 'inventory.changed'],
+        'DONATION_LOGGED' => ['inventory.changed', 'lab.changed', 'donors.changed'],
+        'DONATION_APPOINTMENT_COMPLETED' => ['appointments.changed', 'donorqueue.changed'],
+        'UNIT_AUTO_EXPIRED' => ['inventory.changed'], 'INVENTORY_DELETED' => ['inventory.changed'],
+        'UNIT_DISCARDED' => ['inventory.changed'], 'INVENTORY_UPDATED' => ['inventory.changed'],
+        'LAB_UNIT_CLEARED' => ['inventory.changed', 'lab.changed'], 'LAB_UNIT_REJECTED' => ['inventory.changed', 'lab.changed'],
+        'DONOR_CREATED' => ['donors.changed'], 'DONOR_UPDATED' => ['donors.changed'], 'DONOR_DELETED' => ['donors.changed'],
+        'DONOR_PROFILE_SUBMITTED' => ['donorqueue.changed', 'donorportal.changed'],
+        'DONOR_PROFILE_UPDATED' => ['donorqueue.changed', 'donorportal.changed'],
+        'DONOR_PROFILE_VERIFIED' => ['donorqueue.changed', 'donorportal.changed'],
+        'DONOR_PROFILE_REJECTED' => ['donorqueue.changed', 'donorportal.changed'],
+        'DONATION_APPOINTMENT_REQUESTED' => ['appointments.changed', 'donorqueue.changed', 'donorportal.changed'],
+        'DONATION_APPOINTMENT_CANCELLED' => ['appointments.changed', 'donorqueue.changed', 'donorportal.changed'],
+        'DONATION_APPOINTMENT_CONFIRMED' => ['appointments.changed', 'donorqueue.changed', 'donorportal.changed'],
+        'DONATION_APPOINTMENT_DECLINED' => ['appointments.changed', 'donorqueue.changed', 'donorportal.changed'],
+        'DONATION_APPOINTMENT_NO_SHOW' => ['appointments.changed', 'donorqueue.changed', 'donorportal.changed'],
+        'ROLE_APPLICATION_SUBMITTED' => ['accounts.changed'], 'ROLE_APPLICATION_APPROVED' => ['accounts.changed'],
+        'ROLE_APPLICATION_REJECTED' => ['accounts.changed'], 'USER_PROVISIONED' => ['accounts.changed'],
+        'USER_REGISTERED' => ['accounts.changed'], 'THRESHOLD_UPDATE' => ['dashboard.changed'],
+        'PROFILE_UPDATE' => ['profile.changed'], 'ADMIN_PASSWORD_RESET' => ['profile.changed']
+    ];
+    if (!isset($topicByAction[$action])) return;
+    $topicByAction[$action][] = 'audit.changed';
+    $user = $_SESSION['user'] ?? [];
+    $rawFacility = trim((string)($user['institutionId'] ?? $user['institution_id'] ?? ''));
+    $facilityId = (preg_match('/^[1-9][0-9]*$/', $rawFacility) ? (int)$rawFacility : defaultServingInstitutionId());
+    if (strtoupper($rawFacility) === 'FUSST-BB') $facilityId = 1;
+    if (in_array(($user['role'] ?? ''), ['STAFF', 'ADMIN', 'LAB_TECHNICIAN'], true)) {
+        $facilityId = preg_match('/^[1-9][0-9]*$/', $rawFacility) ? (int)$rawFacility : (strtoupper($rawFacility) === 'FUSST-BB' ? 1 : defaultServingInstitutionId());
+    }
+    $targetUserId = 0;
+    $hospitalInstitutionId = '';
+    if (in_array($action, ['BLOOD_REQUEST_CREATED', 'HOSPITAL_ORDER_PLACED', 'REQUEST_FULFILLED', 'REQUEST_PARTIALLY_FULFILLED'], true)) {
+        $lookup = $conn->prepare('SELECT r.serving_institution_id, u.institution_id FROM blood_requests r LEFT JOIN users u ON u.user_id = r.submitted_by WHERE r.request_id = ? LIMIT 1');
+        if ($lookup) {
+            $requestId = (int)$entityId;
+            $lookup->bind_param('i', $requestId);
+            $lookup->execute();
+            $request = $lookup->get_result()->fetch_assoc();
+            $lookup->close();
+            if ($request) {
+                $facilityId = (int)$request['serving_institution_id'];
+                $hospitalInstitutionId = (string)($request['institution_id'] ?? '');
+            }
+        }
+    }
+    if (strpos($action, 'DONOR_PROFILE_') === 0) {
+        $targetUserId = (int)$entityId;
+    } elseif ($action === 'ADMIN_PASSWORD_RESET') {
+        $targetUserId = (int)$entityId;
+    } elseif (strpos($action, 'DONATION_APPOINTMENT_') === 0) {
+        $lookup = $conn->prepare('SELECT dp.user_id, da.facility_id FROM donation_appointments da LEFT JOIN donor_profiles dp ON dp.donor_id = da.donor_id WHERE da.appointment_id = ? LIMIT 1');
+        if ($lookup) {
+            $appointmentId = (int)$entityId;
+            $lookup->bind_param('i', $appointmentId);
+            $lookup->execute();
+            $appointment = $lookup->get_result()->fetch_assoc();
+            $lookup->close();
+            if ($appointment) {
+                $targetUserId = (int)($appointment['user_id'] ?? 0);
+                $facilityId = (int)$appointment['facility_id'];
+            }
+        }
+    }
+    foreach ($topicByAction[$action] as $topic) {
+        $GLOBALS['SBB_REALTIME_EVENTS'][] = [
+            'type' => $topic, 'entityId' => (int)$entityId,
+            'facilityId' => $facilityId, 'actorId' => (int)$userId,
+            'actorRole' => (string)($user['role'] ?? ''),
+            'userId' => (int)$userId, 'targetUserId' => $targetUserId,
+            'hospitalInstitutionId' => $hospitalInstitutionId
+        ];
+    }
+}
+
+/** Publish queued notices to the local WebSocket process; failure never blocks saved work. */
+function flushRealtimeEvents() {
+    $events = $GLOBALS['SBB_REALTIME_EVENTS'] ?? [];
+    if (!$events) return;
+    unset($GLOBALS['SBB_REALTIME_EVENTS']);
+    $secret = (string)getenv('SBB_SOCKET_SECRET');
+    if ($secret === '') return;
+    $payload = json_encode(['events' => $events]);
+    if (!is_string($payload)) return;
+    $signature = hash_hmac('sha256', $payload, $secret);
+    $context = stream_context_create(['http' => [
+        'method' => 'POST', 'timeout' => 0.35, 'ignore_errors' => true,
+        'header' => "Content-Type: application/json\r\nX-SBB-Signature: {$signature}\r\n",
+        'content' => $payload
+    ]]);
+    @file_get_contents('http://127.0.0.1:8766/publish', false, $context);
 }

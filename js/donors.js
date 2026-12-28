@@ -333,6 +333,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   groupFilter.addEventListener("change", loadDonors);
   refreshBtn.addEventListener("click", loadDonors);
+  window.addEventListener('sbb:realtime', (event) => {
+    if (['donors.changed', 'inventory.changed'].includes(event.detail?.type)) loadDonors();
+  });
 
   // Initial load
   loadDonors();

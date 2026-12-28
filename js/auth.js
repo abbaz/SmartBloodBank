@@ -75,6 +75,15 @@ function clearSession() {
   sessionStorage.removeItem(STORAGE_SESSION);
 }
 
+function ensureRealtimeClient() {
+  const session = getSession();
+  if (!session || session.mustChangePassword || document.querySelector('script[data-sbb-realtime]')) return;
+  const realtimeScript = document.createElement('script');
+  realtimeScript.src = 'js/realtime.js?v=1';
+  realtimeScript.dataset.sbbRealtime = 'true';
+  document.body.appendChild(realtimeScript);
+}
+
 /**
  * Register a new user account via PHP API and MySQL database.
  */
@@ -247,6 +256,7 @@ async function syncSessionWithServer() {
       if (data.authenticated && data.user) {
         setSession(data.user);
         renderChrome();
+        ensureRealtimeClient();
         if (data.user.mustChangePassword && document.body.dataset.page !== "profile") {
           window.location.replace("profile.html?password_reset=1");
         }
@@ -270,5 +280,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   checkProtocolWarning();
   renderChrome();
+  ensureRealtimeClient();
   syncSessionWithServer();
 });
